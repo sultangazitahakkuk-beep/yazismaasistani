@@ -1,5 +1,7 @@
 const DEFAULT_SETTINGS = {
   apiUrl: "",
+  authUser: "",
+  authPass: "",
   ust_baslik_1: "T.C.",
   ust_baslik_2: "",
   ust_baslik_3: "",
@@ -52,8 +54,16 @@ async function fetchWithWakeup(url, options = {}, timeoutMs = 95000) {
     showStatus("Sunucu uyandırılıyor olabilir (Render ücretsiz plan), lütfen bekleyin...", "info");
   }, 4000);
 
+  const headers = new Headers(options.headers || {});
+  const user = (state.settings.authUser || "").trim();
+  const pass = state.settings.authPass || "";
+  if (user || pass) {
+    const encoded = btoa(unescape(encodeURIComponent(`${user}:${pass}`)));
+    headers.set("Authorization", `Basic ${encoded}`);
+  }
+
   try {
-    const res = await fetch(url, { ...options, signal: controller.signal });
+    const res = await fetch(url, { ...options, headers, signal: controller.signal });
     return res;
   } finally {
     clearTimeout(timeoutTimer);
@@ -65,6 +75,8 @@ async function loadSettings() {
   const data = await chrome.storage.local.get("ryaSettings");
   state.settings = { ...DEFAULT_SETTINGS, ...(data.ryaSettings || {}) };
   $("apiUrlInput").value = state.settings.apiUrl;
+  $("authUserInput").value = state.settings.authUser || "";
+  $("authPassInput").value = state.settings.authPass || "";
   $("ust1Input").value = state.settings.ust_baslik_1;
   $("ust2Input").value = state.settings.ust_baslik_2;
   $("ust3Input").value = state.settings.ust_baslik_3;
@@ -77,6 +89,8 @@ async function loadSettings() {
 async function saveSettings() {
   state.settings = {
     apiUrl: $("apiUrlInput").value.trim().replace(/\/+$/, ""),
+    authUser: $("authUserInput").value.trim(),
+    authPass: $("authPassInput").value,
     ust_baslik_1: $("ust1Input").value.trim(),
     ust_baslik_2: $("ust2Input").value.trim(),
     ust_baslik_3: $("ust3Input").value.trim(),
@@ -344,12 +358,17 @@ async function handleExportDocx() {
 async function handleTestHealth() {
   try {
     const baseUrl = getBaseUrl();
-    showStatus("Sunucu kontrol ediliyor...", "info");
-    const res = await fetchWithWakeup(`${baseUrl}/health`);
-    const data = await res.json();
-    if (!res.ok) throw new Error("Sağlık kontrolü başarısız.");
+    showStatus("Sunucu ve giriş bilgileri kontrol ediliyor...", "info");
+    // Önce kaydedilmemişse ekrandaki güncel URL / kullanıcı / şifreyi al
+    state.settings.apiUrl = $("apiUrlInput").value.trim().replace(/\/+$/, "");
+    state.settings.authUser = $("authUserInput").value.trim();
+    state.settings.authPass = $("authPassInput").value;
+
+    const res = await fetchWithWakeup(`${baseUrl}/api/auth-check`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Bağlantı hatası (${res.status})`);
     const keyStatus = data.gemini_configured ? "API key aktif" : "API key EKSİK!";
-    showStatus(`Bağlantı başarılı (${data.model} · ${keyStatus}).`, data.gemini_configured ? "success" : "error");
+    showStatus(`Bağlantı ve giriş başarılı (${data.model} · ${keyStatus}).`, data.gemini_configured ? "success" : "error");
   } catch (err) {
     showStatus(`Bağlanılamadı: ${err.message}`, "error");
   }
